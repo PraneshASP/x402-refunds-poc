@@ -12,6 +12,8 @@ This approach requires all the servers to lock-up some USDC in an escrow contrac
 
 **Note**: This is a basic approach that relies on sellers honestly signing refund authorizations for failed requests. A production system would need a better trust model.
 
+![](./assets/refund-flow-demo.gif)
+
 ## Flow
 
 ### Initial Handshake
