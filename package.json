@@ -1,0 +1,30 @@
+{
+  "name": "demo-server",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "facilitator": "tsx src/facilitator.ts",
+    "server": "tsx src/server.ts",
+    "client": "tsx src/client.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@types/express": "^5.0.4",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "@coinbase/x402": "^0.6.6",
+    "@reclaimprotocol/js-sdk": "^4.5.1",
+    "@reclaimprotocol/zk-fetch": "^0.6.1",
+    "@x402-sovereign/core": "^0.4.0",
+    "ethers": "^6.15.0",
+    "x402": "^0.6.6",
+    "x402-axios": "^0.6.6",
+    "x402-express": "^0.6.5"
+  }
+}

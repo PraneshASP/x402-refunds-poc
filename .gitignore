@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.env
+.env.contracts
+*.log
+.DS_Store
+
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+contracts/lib/forge-std/
+
+*.backup
+proof*.json
+refund*.json
