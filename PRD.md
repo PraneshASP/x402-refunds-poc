@@ -6,13 +6,14 @@
 X402 Autonomous Refund Mechanism (x402-refunds-poc)
 
 ### 1.2 产品定位
-一个基于区块链的自动退款系统，为 x402 支付协议提供去中心化的退款保障机制，通过智能合约托管保证金和 EIP-712 签名授权，实现无需人工干预的即时退款。
+一个基于多链区块链的自动退款系统，为 x402 支付协议提供去中心化的退款保障机制，通过智能合约/链上程序托管保证金和密码学签名授权，实现无需人工干预的即时退款。支持 EVM 兼容链（Base、Ethereum 等）和 Solana 生态。
 
 ### 1.3 核心价值
 - **客户保护**：预付费后服务失败时，客户可自主追回资金
 - **即时退款**：无需等待人工审核，链上自动执行
 - **去信任化**：通过智能合约保证金机制，降低信任成本
 - **透明可追溯**：所有退款操作记录在链上
+- **多链兼容**：同时支持 EVM 和 Solana，覆盖更广泛的用户群体
 
 ---
 
@@ -158,7 +159,57 @@ if (response.status === 400 && response.data.refund) {
 |--------|--------|------|
 | 支付验证 | P0 | 验证 x-payment 签名和余额 |
 | 资金结算 | P0 | 链上转账处理 |
-| 网络支持 | P0 | Base Sepolia 测试网 |
+| 网络支持 | P0 | Base Sepolia 测试网 / Solana Devnet |
+
+#### 4.1.5 Solana 链上程序（Solana Program）
+**功能**：Solana 版本的保证金托管程序
+
+| 功能点 | 优先级 | 描述 |
+|--------|--------|------|
+| 保证金存入 | P1 | 服务商存入 USDC-SPL 作为保证金 |
+| 最小保证金验证 | P1 | 确保保证金不低于最低要求 |
+| 退款声明处理 | P1 | 验证 Ed25519 签名并转账退款 |
+| 防双花机制 | P1 | 使用 PDA 账户防止重复退款 |
+| 健康检查 | P1 | 查询保证金余额和健康状态 |
+| 保证金提取 | P2 | 服务商提取剩余保证金 |
+
+**技术规范**：
+```rust
+// 核心数据结构
+pub struct RefundClaim {
+    pub request_commitment: [u8; 32],  // 请求唯一标识
+    pub amount: u64,                   // 退款金额（lamports）
+}
+
+pub struct EscrowAccount {
+    pub owner: Pubkey,           // 服务商地址
+    pub seller_pubkey: Pubkey,   // 服务商签名公钥
+    pub token_account: Pubkey,   // USDC-SPL 代币账户
+    pub min_bond: u64,           // 最小保证金
+    pub bump: u8,                // PDA bump seed
+}
+
+// Request Commitment 计算（与 EVM 版本一致）
+request_commitment = keccak256(
+    method,    // HTTP 方法 "GET"
+    url,       // 完整 URL
+    xpay,      // x-payment 头（hex 编码）
+    window     // 时间窗口 "60"
+)
+
+// 签名验证
+- 使用 Ed25519 签名（Solana 原生）
+- 签名消息格式：request_commitment || amount
+- 服务器使用 Solana keypair 签署
+```
+
+**关键差异**：
+| 特性 | EVM 版本 | Solana 版本 |
+|------|----------|-------------|
+| 签名算法 | ECDSA (EIP-712) | Ed25519 |
+| 防重放 | mapping | PDA 账户 |
+| 代币标准 | ERC-20 | SPL Token |
+| 账户模型 | 合约存储 | 账户空间租金 |
 
 ---
 
@@ -202,6 +253,8 @@ if (response.status === 400 && response.data.refund) {
 
 ### 5.2 技术栈
 
+#### 5.2.1 EVM 技术栈
+
 | 层级 | 技术 | 版本 |
 |------|------|------|
 | 智能合约 | Solidity | ^0.8.25 |
@@ -214,8 +267,23 @@ if (response.status === 400 && response.data.refund) {
 | 支付协议 | x402 | ^0.6.6 |
 | 语言 | TypeScript | ^5.9.3 |
 
+#### 5.2.2 Solana 技术栈
+
+| 层级 | 技术 | 版本 |
+|------|------|------|
+| 链上程序 | Rust (Anchor) | ^0.30.0 |
+| 区块链网络 | Solana Devnet | Testnet |
+| 代币标准 | SPL Token (USDC) | - |
+| 签名标准 | Ed25519 | - |
+| 后端框架 | Express | - |
+| 区块链库 | @solana/web3.js | ^1.95.0 |
+| 工具库 | @coral-xyz/anchor | ^0.30.0 |
+| 支付协议 | x402 | ^0.6.6 |
+| 语言 | TypeScript + Rust | ^5.9.3 |
+
 ### 5.3 依赖关系
 
+#### 5.3.1 EVM 依赖
 ```
 Client Dependencies:
 ├── x402/client (支付头生成)
@@ -233,11 +301,31 @@ Facilitator Dependencies:
 └── viem/chains
 ```
 
+#### 5.3.2 Solana 依赖
+```
+Client Dependencies (Solana):
+├── x402/client (支付头生成)
+├── @solana/web3.js (程序交互)
+├── @solana/spl-token (代币操作)
+├── @coral-xyz/anchor (IDL 类型)
+└── axios (HTTP 请求)
+
+Server Dependencies (Solana):
+├── x402-express (支付中间件)
+├── @solana/web3.js (签名生成)
+└── tweetnacl (Ed25519 签名)
+
+Program Dependencies (Rust):
+├── anchor-lang (程序框架)
+├── anchor-spl (SPL Token)
+└── solana-program (核心库)
+```
+
 ---
 
 ## 6. 数据模型
 
-### 6.1 智能合约状态
+### 6.1 EVM 智能合约状态
 
 ```solidity
 contract BondedEscrow {
@@ -252,20 +340,66 @@ contract BondedEscrow {
 }
 ```
 
-### 6.2 API 数据格式
+### 6.2 Solana Program 账户结构
 
-#### 6.2.1 托管地址响应
+```rust
+// 托管账户（PDA）
+#[account]
+pub struct EscrowAccount {
+    pub owner: Pubkey,              // 服务商地址 (32 bytes)
+    pub seller_pubkey: Pubkey,      // 服务商签名公钥 (32 bytes)
+    pub token_account: Pubkey,      // USDC-SPL 账户 (32 bytes)
+    pub min_bond: u64,              // 最小保证金 (8 bytes)
+    pub bump: u8,                   // PDA bump (1 byte)
+}
+// Total: 105 bytes + 8 bytes discriminator = 113 bytes
+
+// 退款记录账户（PDA）
+#[account]
+pub struct RefundRecord {
+    pub request_commitment: [u8; 32],  // 请求哈希 (32 bytes)
+    pub amount: u64,                   // 退款金额 (8 bytes)
+    pub timestamp: i64,                // 时间戳 (8 bytes)
+    pub bump: u8,                      // PDA bump (1 byte)
+}
+// Total: 49 bytes + 8 bytes discriminator = 57 bytes
+
+// PDA Seeds
+escrow_pda = find_program_address([
+    b"escrow",
+    seller_pubkey.as_ref()
+])
+
+refund_record_pda = find_program_address([
+    b"refund",
+    request_commitment.as_ref()
+])
+```
+
+### 6.3 API 数据格式
+
+#### 6.3.1 托管地址响应
 ```json
 GET /escrow
 
-Response:
+Response (EVM):
 {
     "success": true,
+    "chain": "evm",
+    "network": "base-sepolia",
     "address": "0x..."
+}
+
+Response (Solana):
+{
+    "success": true,
+    "chain": "solana",
+    "network": "devnet",
+    "programId": "Esc...xyz"
 }
 ```
 
-#### 6.2.2 失败请求响应
+#### 6.3.2 失败请求响应
 ```json
 GET /fail
 Header: x-payment: <signed-payment>
@@ -282,7 +416,7 @@ Response (400):
 }
 ```
 
-#### 6.2.3 退款凭证文件
+#### 6.3.3 退款凭证文件
 ```json
 // refund-0xabcd1234.json
 {
@@ -320,6 +454,7 @@ Response (400):
 
 ### 8.1 必需环境变量
 
+#### 8.1.1 EVM 环境变量
 ```bash
 # Facilitator
 PRIVATE_KEY=0x...                    # 促进者私钥
@@ -336,8 +471,24 @@ RPC_URL=http://localhost:8545        # 本地 Anvil 节点
 CHAIN_ID=84532                       # Base Sepolia
 ```
 
+#### 8.1.2 Solana 环境变量
+```bash
+# Server (Solana)
+SOLANA_KEYPAIR_PATH=/path/to/keypair.json  # 服务器 Solana 密钥对
+ESCROW_PROGRAM_ID=Esc...xyz                # 托管程序 ID
+
+# Client (Solana)
+SOLANA_CLIENT_KEYPAIR=/path/to/client.json # 客户端 Solana 密钥对
+
+# Blockchain (Solana)
+SOLANA_RPC_URL=https://api.devnet.solana.com  # Solana Devnet RPC
+SOLANA_CLUSTER=devnet                         # devnet/testnet/mainnet-beta
+USDC_MINT=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v  # USDC-SPL Mint
+```
+
 ### 8.2 部署流程
 
+#### 8.2.1 EVM 部署
 ```bash
 # 1. 启动本地区块链
 anvil --fork-url <base-sepolia-rpc>
@@ -352,6 +503,32 @@ forge script script/Deploy.s.sol --broadcast
 Terminal 1: pnpm facilitator
 Terminal 2: pnpm server
 Terminal 3: pnpm client
+```
+
+#### 8.2.2 Solana 部署
+```bash
+# 1. 安装 Solana CLI 和 Anchor
+curl -sSf https://install.solana.com | sh
+cargo install --git https://github.com/coral-xyz/anchor anchor-cli
+
+# 2. 配置 Solana 为 devnet
+solana config set --url devnet
+
+# 3. 创建并空投 keypair
+solana-keygen new -o ~/keypair.json
+solana airdrop 2
+
+# 4. 编译和部署 Anchor 程序
+cd programs/bonded-escrow-solana
+anchor build
+anchor deploy
+
+# 5. 更新环境变量 ESCROW_PROGRAM_ID
+
+# 6. 启动服务
+Terminal 1: pnpm facilitator
+Terminal 2: pnpm server:solana
+Terminal 3: pnpm client:solana
 ```
 
 ---
@@ -385,8 +562,8 @@ Terminal 3: pnpm client
 1. **信任假设**：依赖服务器诚实签署退款授权
 2. **服务器崩溃**：如果服务器完全崩溃，无法返回签名
 3. **未实现提取**：合约 `withdraw()` 功能未完成
-4. **单一代币**：只支持 USDC
-5. **固定网络**：硬编码 Base Sepolia
+4. **单一代币**：只支持 USDC（EVM 和 Solana 各自版本）
+5. **固定网络**：EVM 硬编码 Base Sepolia，Solana 需要支持
 
 ### 10.2 安全声明
 - 合约未经审计，仅供教育用途
@@ -397,19 +574,25 @@ Terminal 3: pnpm client
 
 ## 11. 未来改进方向
 
-### 11.1 短期优化（P1）
-- [ ] 实现合约 `withdraw()` 功能
-- [ ] 添加服务器端错误处理
-- [ ] 统一使用单一区块链库（ethers 或 viem）
-- [ ] 提取共享工具函数（requestCommitment 计算）
-- [ ] 添加 TypeScript 类型定义
+### 11.1 短期优化（P0-P1）
+- [ ] **P0: 完整实现 Solana 支持**
+  - [ ] 开发 Anchor 程序（bonded-escrow）
+  - [ ] Solana 客户端实现
+  - [ ] Solana 服务器端签名逻辑
+  - [ ] 集成测试（EVM + Solana）
+- [ ] P1: 实现合约 `withdraw()` 功能（EVM 和 Solana）
+- [ ] P1: 添加服务器端错误处理
+- [ ] P1: 统一使用单一区块链库（ethers 或 viem）
+- [ ] P1: 提取共享工具函数（requestCommitment 计算）
+- [ ] P1: 添加 TypeScript 类型定义
 
 ### 11.2 中期增强（P2）
-- [ ] 支持多种代币（ETH, DAI 等）
-- [ ] 多链支持（Ethereum, Optimism 等）
+- [ ] 支持多种代币（ETH, DAI, SOL 等）
+- [ ] 更多 EVM 链支持（Ethereum, Optimism, Arbitrum 等）
 - [ ] 超时自动退款机制
 - [ ] 链下仲裁系统集成
 - [ ] 服务器信誉评分系统
+- [ ] 跨链退款桥接
 
 ### 11.3 长期规划（P3）
 - [ ] 去中心化预言机验证服务交付
@@ -423,9 +606,17 @@ Terminal 3: pnpm client
 ## 12. 技术参考
 
 ### 12.1 标准和协议
+
+#### 12.1.1 EVM 标准
 - [EIP-712: Typed structured data hashing](https://eips.ethereum.org/EIPS/eip-712)
-- [x402 Payment Protocol](https://github.com/coinbase/x402)
 - [ERC-20 Token Standard](https://eips.ethereum.org/EIPS/eip-20)
+- [x402 Payment Protocol](https://github.com/coinbase/x402)
+
+#### 12.1.2 Solana 标准
+- [SPL Token Program](https://spl.solana.com/token)
+- [Anchor Framework](https://www.anchor-lang.com/)
+- [Solana Program Library](https://github.com/solana-labs/solana-program-library)
+- [Ed25519 Signature Scheme](https://ed25519.cr.yp.to/)
 
 ### 12.2 相关文档
 - `README.md` - 用户使用指南
@@ -439,22 +630,38 @@ Terminal 3: pnpm client
 
 | 日期 | 决策 | 原因 |
 |------|------|------|
-| - | 使用 EIP-712 签名 | 标准化、安全、链上可验证 |
-| - | 选择 USDC 作为保证金 | 稳定币，避免波动风险 |
-| - | Base Sepolia 测试网 | 低 gas 费，适合频繁测试 |
+| - | 使用 EIP-712 签名（EVM） | 标准化、安全、链上可验证 |
+| - | 使用 Ed25519 签名（Solana） | Solana 原生签名算法，高性能 |
+| - | 选择 USDC 作为保证金 | 稳定币，避免波动风险，EVM 和 Solana 都支持 |
+| - | Base Sepolia + Solana Devnet | 低 gas 费，适合频繁测试，覆盖两大生态 |
 | - | 保证金托管模式 | 简单、有效、无需复杂仲裁 |
-| - | Request Commitment 设计 | 唯一标识请求，防止重放攻击 |
+| - | Request Commitment 设计 | 唯一标识请求，防止重放攻击，两链通用 |
+| - | Anchor 框架（Solana） | 简化开发、类型安全、社区标准 |
+| - | PDA 账户模式（Solana） | 无需用户管理账户，程序派生地址 |
 
 ---
 
 ## 附录
 
 ### A. 术语表
+
+#### A.1 通用术语
 - **x402**: HTTP 402 Payment Required 协议扩展
-- **EIP-712**: 以太坊结构化数据签名标准
-- **Request Commitment**: 请求唯一标识哈希
+- **Request Commitment**: 请求唯一标识哈希（两链通用）
 - **Bonded Escrow**: 保证金托管
 - **Facilitator**: 支付促进者/结算方
+
+#### A.2 EVM 术语
+- **EIP-712**: 以太坊结构化数据签名标准
+- **ERC-20**: 以太坊代币标准
+- **ECDSA**: 椭圆曲线数字签名算法
+
+#### A.3 Solana 术语
+- **SPL Token**: Solana Program Library 代币标准
+- **Anchor**: Solana 智能合约开发框架
+- **PDA**: Program Derived Address，程序派生地址
+- **Ed25519**: Solana 使用的签名算法
+- **Lamports**: Solana 的最小单位（1 SOL = 10^9 lamports）
 
 ### B. 联系方式
 - GitHub: [项目仓库]
@@ -462,6 +669,9 @@ Terminal 3: pnpm client
 
 ---
 
-**文档版本**: 1.0
+**文档版本**: 2.0
 **最后更新**: 2025-10-30
-**状态**: 概念验证阶段
+**状态**: 概念验证阶段（EVM 实现完成，Solana 实现规划中）
+**变更日志**:
+- v2.0: 添加 Solana 区块链支持需求
+- v1.0: 初始版本（仅 EVM）
